@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071827">
+    <title>Rink Rumble — Couch Co-op Hockey</title>
+    <link rel="stylesheet" href="./src/style.css">
+  </head>
+  <body>
+    <canvas id="game" aria-label="Four-player isometric ice hockey game"></canvas>
+    <div class="hud">
+      <header class="scoreboard">
+        <div class="team team-blue"><span>BLUE</span><strong id="score-blue">0</strong></div>
+        <div class="period"><span>RINK RUMBLE</span><small id="clock">03:00</small></div>
+        <div class="team team-orange"><strong id="score-orange">0</strong><span>ORANGE</span></div>
+      </header>
+      <div class="team-controls" aria-label="Team player controls">
+        <section class="roster roster-blue">
+          <table aria-label="Blue team controls">
+            <thead><tr><th colspan="4">BLUE TEAM</th></tr><tr><th>Player</th><th>Movement</th><th>Check</th><th>Shoot</th></tr></thead>
+            <tbody id="blue-roster"></tbody>
+          </table>
+        </section>
+        <section class="roster roster-orange">
+          <table aria-label="Orange team controls">
+            <thead><tr><th colspan="4">ORANGE TEAM</th></tr><tr><th>Player</th><th>Movement</th><th>Check</th><th>Shoot</th></tr></thead>
+            <tbody id="orange-roster"></tbody>
+          </table>
+        </section>
+      </div>
+      <div class="tip">Hold check to brace · Release to lunge · Hold shoot to charge, release to fire</div>
+      <section id="game-overlay" class="game-overlay" aria-live="polite">
+        <div class="game-dialog">
+          <span class="overlay-brand">RINK RUMBLE</span>
+          <h1 id="overlay-title">Start new game</h1>
+          <p id="final-score" class="final-score" hidden></p>
+          <div id="mode-choices" class="mode-choices">
+            <button class="mode-button" data-blue-players="1" data-orange-players="1" type="button">1 vs 1</button>
+            <button class="mode-button" data-blue-players="2" data-orange-players="2" type="button">2 vs 2</button>
+            <button class="mode-button" data-blue-players="2" data-orange-players="1" type="button">2 vs 1</button>
+          </div>
+          <button id="game-action" type="button" hidden>OK</button>
+        </div>
+      </section>
+      <div id="toast" class="toast" aria-live="polite"></div>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
