@@ -19,8 +19,8 @@ const gameAction = document.querySelector('#game-action');
 const keysDown = new Set();
 const keysUsed = new Set([
   'w', 'a', 's', 'd', 'z', 'x', 't', 'f', 'g', 'h', 'v', 'b',
-  'arrowup', 'arrowleft', 'arrowdown', 'arrowright', 'shift', 'control',
-  'i', 'j', 'k', 'l', 'n', 'm',
+  'arrowup', 'arrowleft', 'arrowdown', 'arrowright', ',', '.',
+  'i', 'j', 'k', 'l', 'o', 'p',
 ]);
 const players = [];
 let nextPlayerId = 0;
@@ -43,8 +43,8 @@ const teamSetup = [
     roster: orangeRoster,
     positions: [{ x: 9.2, y: -3.2 }, { x: 9.2, y: 3.2 }],
     controls: [
-      { move: ['arrowup', 'arrowleft', 'arrowdown', 'arrowright'], check: 'shift', shoot: 'control' },
-      { move: ['i', 'j', 'k', 'l'], check: 'n', shoot: 'm' },
+      { move: ['arrowup', 'arrowleft', 'arrowdown', 'arrowright'], check: ',', shoot: '.' },
+      { move: ['i', 'j', 'k', 'l'], check: 'o', shoot: 'p' },
     ],
   },
 ];
