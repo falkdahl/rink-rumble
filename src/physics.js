@@ -96,7 +96,7 @@ function checkGoalCrossing(previousX, puck, onGoal, carried = false) {
       ? previousX >= goalLine && puck.x < goalLine
       : previousX <= goalLine && puck.x > goalLine;
     if (crossed && inGoalLane) {
-      onGoal(goalSide, carried);
+      onGoal(goalSide);
       return true;
     }
   }
