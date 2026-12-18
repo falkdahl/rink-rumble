@@ -11,7 +11,7 @@ export function createPlayer(id, x, y, color, keys, aimX) {
     bodyPitch: 0, fallPitchTarget: 0, angularVelocity: 0, pitchVelocity: 0,
     impactSquash: 0, impactFlash: 0, stickSwing: 0, step: 0,
     controls: Object.fromEntries(['check', 'shoot'].map((name) => [name, { down: false, pressed: false, released: false }])),
-    aimInput: { x: aimX, y: 0 }, turnInput: 0, thrustInput: 0,
+    aimInput: { x: aimX, y: 0 }, turnInput: 0, thrustInput: 0, checkTurned: false,
   };
 }
 
@@ -27,6 +27,7 @@ export function updateInput(player, keysDown, dt, puck) {
 
   player.turnInput = Number(keysDown.has(right)) - Number(keysDown.has(left));
   player.thrustInput = Number(keysDown.has(up)) - Number(keysDown.has(down));
+  if (player.controls.check.down && player.turnInput) player.checkTurned = true;
 
   if (player.controls.shoot.pressed) {
     player.shootCharge = 0;
@@ -47,8 +48,9 @@ export function updateInput(player, keysDown, dt, puck) {
   } else {
     const charge = player.brace;
     player.brace = Math.max(0, player.brace - dt * 3.2);
-    if (player.controls.check.released && player.knockdown <= 0) {
-      beginLunge(player, charge);
+    if (player.controls.check.released) {
+      if (player.knockdown <= 0 && !player.checkTurned) beginLunge(player, charge);
+      player.checkTurned = false;
     }
   }
 }

@@ -147,6 +147,7 @@ function resetPlayersToStarts() {
     player.balance = 1;
     player.knockdown = 0;
     player.brace = 0;
+    player.checkTurned = false;
     player.lungeTimer = 0;
     player.lungePower = 0;
     player.shootCharge = 0;
