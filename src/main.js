@@ -159,23 +159,18 @@ function resetPlayersToStarts() {
     player.fallPitchTarget = 0;
     player.angularVelocity = 0;
     player.pitchVelocity = 0;
-    player.spinAngle = 0;
     player.impactSquash = 0;
     player.impactFlash = 0;
     player.stickSwing = 0;
   }
 }
 
-function resetAfterGoal(goalSide, carried = false) {
+function resetAfterGoal(goalSide) {
   const scorer = goalSide > 0 ? 0 : 1;
-  if (carried) {
-    showToast('No Goal - Player in the crease');
-  } else {
-    scores[scorer] += 1;
-    scoreBlue.textContent = String(scores[0]);
-    scoreOrange.textContent = String(scores[1]);
-    showToast(`${scorer === 0 ? 'BLUE' : 'ORANGE'} SCORES!`);
-  }
+  scores[scorer] += 1;
+  scoreBlue.textContent = String(scores[0]);
+  scoreOrange.textContent = String(scores[1]);
+  showToast(`${scorer === 0 ? 'BLUE' : 'ORANGE'} SCORES!`);
   puck = createPuck();
   resetPlayersToStarts();
   const receiver = players.find((player) => player.team !== scorer);
@@ -271,6 +266,17 @@ function drawIce() {
   drawLine({ x: 0, y: -RINK.halfWidth }, { x: 0, y: RINK.halfWidth }, '#e65f70', 0.055);
   drawLine({ x: -4.5, y: -RINK.halfWidth }, { x: -4.5, y: RINK.halfWidth }, '#5b9bda', 0.05);
   drawLine({ x: 4.5, y: -RINK.halfWidth }, { x: 4.5, y: RINK.halfWidth }, '#5b9bda', 0.05);
+  const goalCornerOffset = RINK.goalX - (RINK.halfLength - RINK.cornerRadius);
+  const goalLineHalfWidth = RINK.halfWidth - RINK.cornerRadius
+    + Math.sqrt(RINK.cornerRadius ** 2 - goalCornerOffset ** 2) - 0.08;
+  for (const side of [-1, 1]) {
+    drawLine(
+      { x: side * RINK.goalX, y: -goalLineHalfWidth },
+      { x: side * RINK.goalX, y: goalLineHalfWidth },
+      '#e65f70',
+      0.055,
+    );
+  }
   drawCircle({ x: 0, y: 0 }, 1.65, '#e65f70', 0.045);
   for (const x of [-9.2, 9.2]) {
     for (const y of [-3.2, 3.2]) {
@@ -442,7 +448,7 @@ function drawGlove(point) {
 
 function drawSkater(player) {
   const speed = Math.hypot(player.vx, player.vy);
-  const facing = player.angle + player.spinAngle;
+  const facing = player.angle;
   const forward = { x: Math.cos(facing), y: Math.sin(facing) };
   const side = { x: -forward.y, y: forward.x };
   const squash = clamp(player.impactSquash, 0, 0.5);
@@ -573,14 +579,7 @@ function drawPlayerIndicator(player, head) {
   const fontSize = Math.max(10, camera.scale * 0.28);
   const label = `P${player.id + 1}`;
   ctx.font = `700 ${fontSize}px 'Courier New', monospace`;
-  const width = ctx.measureText(label).width + 8;
-  const height = fontSize + 6;
-  ctx.fillStyle = '#071827e8';
-  ctx.fillRect(point.x - width / 2, point.y - height / 2, width, height);
-  ctx.strokeStyle = player.color;
-  ctx.lineWidth = Math.max(1, camera.scale * 0.035);
-  ctx.strokeRect(point.x - width / 2, point.y - height / 2, width, height);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = player.color;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, point.x, point.y);

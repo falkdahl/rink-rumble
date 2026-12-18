@@ -2,6 +2,13 @@ import { clamp, distance2, normalize2 } from './math.js';
 
 const UNBRACED_FALL_ENERGY = 8;
 const LUNGE_FALL_ENERGY = 24;
+const PUCK_MASS = 0.24;
+const PLAYER_MASS = 1;
+const PUCK_RESTITUTION = 0.45;
+const PICKUP_IMPACT_LIMIT = 6;
+const MAX_PICKUP_SPEED = 6;
+const PICKUP_COOLDOWN = 0.16;
+const PICKUP_RELEASE_DISTANCE = 1.5;
 
 export const RINK = {
   cornerRadius: 4,
@@ -13,19 +20,23 @@ export const RINK = {
 };
 
 export function createPuck() {
-  return { x: 0, y: 0, z: 0.16, vx: 0, vy: 0, vz: 0, radius: 0.19, owner: null, lastTouch: -1 };
+  return {
+    x: 0, y: 0, z: 0.16, vx: 0, vy: 0, vz: 0, radius: 0.19,
+    owner: null, lastTouch: -1, pickupCooldown: 0, pickupBlockedPlayers: [],
+  };
 }
 
 export function stepPuck(puck, players, dt, onGoal) {
   const previousX = puck.x;
   const previousY = puck.y;
+  puck.pickupCooldown = Math.max(0, puck.pickupCooldown - dt);
   if (puck.owner?.knockdown > 0) {
     puck.lastTouch = puck.owner.id;
     puck.owner = null;
   }
   if (puck.owner) {
     const carrier = puck.owner;
-    const facing = carrier.angle + carrier.spinAngle;
+    const facing = carrier.angle;
     const direction = { x: Math.cos(facing), y: Math.sin(facing) };
     const side = { x: -direction.y, y: direction.x };
     const bladeReach = 0.34 + 0.85 + 0.28;
@@ -34,7 +45,8 @@ export function stepPuck(puck, players, dt, onGoal) {
     puck.z = 0.16;
     puck.vx = carrier.vx;
     puck.vy = carrier.vy;
-    if (checkGoalCrossing(previousX, puck, onGoal, true)) return;
+    collideWithGoalNet(puck, previousX, previousY);
+    if (checkGoalCrossing(previousX, puck, onGoal)) return;
     return;
   }
 
@@ -81,14 +93,7 @@ export function stepPuck(puck, players, dt, onGoal) {
 
   collideWithRinkBoards(puck, puck.radius);
 
-  for (const player of players) {
-    const d = distance2(puck, player);
-    if (d < 0.62 && puck.z < 0.9) {
-      const normal = normalize2({ x: puck.x - player.x, y: puck.y - player.y });
-      puck.vx += normal.x * 1.5 * dt;
-      puck.vy += normal.y * 1.5 * dt;
-    }
-  }
+  collidePuckWithPlayers(puck, players, previousX, previousY);
 }
 
 function collideWithGoalNet(puck, previousX, previousY) {
@@ -100,26 +105,30 @@ function collideWithGoalNet(puck, previousX, previousY) {
     const currentAlong = side * puck.x;
     const backAlong = side * back;
 
-    if (previousAlong >= backAlong && currentAlong < backAlong && side * puck.vx < 0
-      && Math.abs(puck.y) < RINK.goalHalfWidth + puck.radius) {
-      puck.x = side * (backAlong + puck.radius);
-      puck.vx = side * Math.max(Math.abs(puck.vx) * 0.72, 1.8);
+    const wasBehindGoal = previousAlong >= backAlong;
+    const isBehindGoal = currentAlong >= backAlong;
+    if (wasBehindGoal !== isBehindGoal && Math.abs(puck.y) < RINK.goalHalfWidth + puck.radius) {
+      const bounceDirection = wasBehindGoal ? 1 : -1;
+      puck.x = side * (backAlong + bounceDirection * puck.radius);
+      puck.vx = side * bounceDirection * Math.max(Math.abs(puck.vx) * 0.72, 1.8);
     }
 
     const currentAlongFront = side * front;
     if (currentAlong >= currentAlongFront - puck.radius && currentAlong <= backAlong + puck.radius) {
       for (const sign of [-1, 1]) {
-        const wallY = sign * RINK.goalHalfWidth;
-        if (sign * previousY <= RINK.goalHalfWidth && sign * puck.y > RINK.goalHalfWidth) {
-          puck.y = wallY + sign * puck.radius;
-          puck.vy = -sign * Math.max(Math.abs(puck.vy) * 0.72, 1.8);
+        const wasOutside = sign * previousY > RINK.goalHalfWidth;
+        const isOutside = sign * puck.y > RINK.goalHalfWidth;
+        if (wasOutside !== isOutside) {
+          const bounceDirection = wasOutside ? 1 : -1;
+          puck.y = sign * (RINK.goalHalfWidth + bounceDirection * puck.radius);
+          puck.vy = sign * bounceDirection * Math.max(Math.abs(puck.vy) * 0.72, 1.8);
         }
       }
     }
   }
 }
 
-function checkGoalCrossing(previousX, puck, onGoal, carried = false) {
+function checkGoalCrossing(previousX, puck, onGoal) {
   for (const goalSide of [-1, 1]) {
     const goalLine = goalSide * RINK.goalX;
     const inGoalLane = Math.abs(puck.y) < RINK.goalHalfWidth && puck.z < RINK.goalHeight;
@@ -135,11 +144,17 @@ function checkGoalCrossing(previousX, puck, onGoal, carried = false) {
 }
 
 export function tryPickup(puck, players) {
-  if (puck.owner) return;
+  if (puck.owner || puck.pickupCooldown > 0 || Math.hypot(puck.vx, puck.vy) > MAX_PICKUP_SPEED) return;
   let closestPlayer = null;
   let closestDistance = 1.25;
   for (const player of players) {
+    if (player.controls?.shoot.down) continue;
     const distance = distance2(puck, player);
+    const blockedIndex = puck.pickupBlockedPlayers.indexOf(player);
+    if (blockedIndex >= 0) {
+      if (distance < PICKUP_RELEASE_DISTANCE) continue;
+      puck.pickupBlockedPlayers.splice(blockedIndex, 1);
+    }
     if (player.knockdown <= 0 && distance < closestDistance && puck.z < 0.28) {
       closestPlayer = player;
       closestDistance = distance;
@@ -148,6 +163,66 @@ export function tryPickup(puck, players) {
   if (closestPlayer) {
     puck.owner = closestPlayer;
     puck.lastTouch = closestPlayer.id;
+  }
+}
+
+function collidePuckWithPlayers(puck, players, previousX, previousY) {
+  const contactDistance = 0.62;
+  const motionX = puck.x - previousX;
+  const motionY = puck.y - previousY;
+  const motionLengthSquared = motionX * motionX + motionY * motionY;
+  for (const player of players) {
+    if (puck.z >= 0.9) continue;
+    const projection = motionLengthSquared > 1e-8
+      ? clamp(((player.x - previousX) * motionX + (player.y - previousY) * motionY) / motionLengthSquared, 0, 1)
+      : 0;
+    let dx = previousX + motionX * projection - player.x;
+    let dy = previousY + motionY * projection - player.y;
+    let distance = Math.hypot(dx, dy);
+    if (distance >= contactDistance) continue;
+
+    if (distance <= 1e-6) {
+      const relativeX = puck.vx - player.vx;
+      const relativeY = puck.vy - player.vy;
+      const speed = Math.hypot(relativeX, relativeY);
+      dx = speed > 1e-6 ? -relativeX / speed : 1;
+      dy = speed > 1e-6 ? -relativeY / speed : 0;
+    } else {
+      dx /= distance;
+      dy /= distance;
+    }
+
+    const normal = { x: dx, y: dy };
+    puck.x = player.x + normal.x * contactDistance;
+    puck.y = player.y + normal.y * contactDistance;
+
+    const relativeX = puck.vx - player.vx;
+    const relativeY = puck.vy - player.vy;
+    const closingSpeed = -(relativeX * normal.x + relativeY * normal.y);
+    if (closingSpeed <= 0.05) continue;
+
+    const impulse = (1 + PUCK_RESTITUTION) * closingSpeed
+      / (1 / PUCK_MASS + 1 / PLAYER_MASS);
+    puck.vx += normal.x * (impulse / PUCK_MASS);
+    puck.vy += normal.y * (impulse / PUCK_MASS);
+
+    const playerImpact = impulse / PLAYER_MASS;
+    const impactSpeed = playerImpact / 0.64;
+    const playerSide = { x: -Math.sin(player.angle), y: Math.cos(player.angle) };
+    const offCenter = clamp(normal.x * playerSide.x + normal.y * playerSide.y, -1, 1);
+    applyImpact(
+      player,
+      null,
+      { x: -normal.x, y: -normal.y },
+      impactSpeed,
+      offCenter,
+      0,
+      0.5 * PLAYER_MASS * playerImpact * playerImpact,
+    );
+    if (impactSpeed > PICKUP_IMPACT_LIMIT) {
+      puck.pickupCooldown = PICKUP_COOLDOWN;
+      if (!puck.pickupBlockedPlayers.includes(player)) puck.pickupBlockedPlayers.push(player);
+    }
   }
 }
 

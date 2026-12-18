@@ -8,7 +8,7 @@ export function createPlayer(id, x, y, color, keys, aimX) {
     balance: 1, knockdown: 0, brace: 0,
     lungeTimer: 0, lungePower: 0, shootCharge: 0,
     fallType: null, fallDuration: 0, fallAge: 0, fallHeight: 0, fallVelocityZ: 0,
-    bodyPitch: 0, fallPitchTarget: 0, angularVelocity: 0, pitchVelocity: 0, spinAngle: 0,
+    bodyPitch: 0, fallPitchTarget: 0, angularVelocity: 0, pitchVelocity: 0,
     impactSquash: 0, impactFlash: 0, stickSwing: 0, step: 0,
     controls: Object.fromEntries(['check', 'shoot'].map((name) => [name, { down: false, pressed: false, released: false }])),
     aimInput: { x: aimX, y: 0 }, turnInput: 0, thrustInput: 0,
@@ -28,7 +28,13 @@ export function updateInput(player, keysDown, dt, puck) {
   player.turnInput = Number(keysDown.has(right)) - Number(keysDown.has(left));
   player.thrustInput = Number(keysDown.has(up)) - Number(keysDown.has(down));
 
-  if (player.controls.shoot.pressed) player.shootCharge = 0;
+  if (player.controls.shoot.pressed) {
+    player.shootCharge = 0;
+    if (puck.owner === player) {
+      puck.owner = null;
+      puck.lastTouch = player.id;
+    }
+  }
   if (player.controls.shoot.down) {
     player.shootCharge = Math.min(1.8, player.shootCharge + dt);
   }
@@ -76,7 +82,7 @@ function fireShot(player, puck) {
   const closeEnough = Math.hypot(puck.x - player.x, puck.y - player.y) < 1.7 && puck.z < 0.8;
   if (puck.owner === player || (!puck.owner && closeEnough)) {
     if (puck.owner === player) puck.owner = null;
-    const speed = 10 + charge * 9;
+    const speed = 10 + charge * 15 + charge ** 3 * 7;
     puck.vx = Math.cos(shotAngle) * speed + player.vx * 0.12;
     puck.vy = Math.sin(shotAngle) * speed + player.vy * 0.12;
     puck.vz = 0.35 + charge * 0.7;
@@ -92,7 +98,7 @@ export function stepPlayer(player, dt, puck) {
   player.stickSwing = Math.max(0, player.stickSwing - dt);
   player.lungeTimer = Math.max(0, player.lungeTimer - dt);
   if (player.lungeTimer === 0) player.lungePower = 0;
-  player.spinAngle += player.angularVelocity * dt;
+  player.angle += player.angularVelocity * dt;
   player.angularVelocity *= Math.exp(-2.4 * dt);
   stepVerticalMotion(player, dt);
 
@@ -116,6 +122,7 @@ export function stepPlayer(player, dt, puck) {
       player.fallType = null;
       player.bodyPitch = 0;
       player.balance = 0.48;
+      player.angularVelocity = 0;
     }
   } else {
     player.bodyPitch += player.pitchVelocity * dt;
@@ -124,12 +131,19 @@ export function stepPlayer(player, dt, puck) {
 
     if (player.turnInput) {
       const turnRate = player.controls.check.down ? 4.8 : 2.9;
-      player.angle += player.turnInput * turnRate * dt;
+      const turnDelta = player.turnInput * turnRate * dt;
+      player.angle += turnDelta;
+      const cosTurn = Math.cos(turnDelta);
+      const sinTurn = Math.sin(turnDelta);
+      const vx = player.vx;
+      const vy = player.vy;
+      player.vx = vx * cosTurn - vy * sinTurn;
+      player.vy = vx * sinTurn + vy * cosTurn;
     }
     player.aimInput = { x: Math.cos(player.angle), y: Math.sin(player.angle) };
     player.aim = player.aimInput;
 
-    if (!player.controls.shoot.down && player.lungeTimer <= 0 && player.thrustInput) {
+    if (player.lungeTimer <= 0 && player.thrustInput) {
       const acceleration = 12.5 * (1 - player.brace * 0.45) * player.thrustInput;
       player.vx += Math.cos(player.angle) * acceleration * dt;
       player.vy += Math.sin(player.angle) * acceleration * dt;
@@ -138,16 +152,20 @@ export function stepPlayer(player, dt, puck) {
     const forward = { x: Math.cos(player.angle), y: Math.sin(player.angle) };
     const side = { x: -forward.y, y: forward.x };
     const lateral = player.vx * side.x + player.vy * side.y;
-    const carve = player.controls.check.down ? 4 : 2.5;
+    const tightTurn = player.controls.check.down && player.turnInput !== 0;
+    const carve = tightTurn ? 0.25 : player.controls.check.down ? 4 : 2.5;
     player.vx -= side.x * lateral * (1 - Math.exp(-carve * dt));
     player.vy -= side.y * lateral * (1 - Math.exp(-carve * dt));
-    if (player.controls.check.down && player.turnInput) {
+    if (tightTurn) {
       const forwardSpeed = player.vx * forward.x + player.vy * forward.y;
-      const turnBrake = Math.exp(-4.2 * Math.abs(player.turnInput) * dt);
+      const turnBrake = Math.exp(-0.15 * Math.abs(player.turnInput) * dt);
       player.vx += forward.x * forwardSpeed * (turnBrake - 1);
       player.vy += forward.y * forwardSpeed * (turnBrake - 1);
     }
-    const drag = Math.exp(-(player.controls.shoot.down ? 0.34 : player.brace > 0.1 ? 1.8 : 1.1) * dt);
+    const dragRate = player.controls.shoot.down
+      ? 0.34
+      : tightTurn ? 0.3 : player.brace > 0.1 ? 1.8 : 1.1;
+    const drag = Math.exp(-dragRate * dt);
     player.vx *= drag;
     player.vy *= drag;
 
@@ -156,7 +174,10 @@ export function stepPlayer(player, dt, puck) {
 
     const speed = Math.hypot(player.vx, player.vy);
     if (speed > 0.18) player.step += dt * (7 + speed * 1.8);
-    const maxSpeed = puck.owner === player ? 8.2 : 9.8;
+    const carryingPuck = puck.owner === player;
+    const maxSpeed = player.brace > 0.1
+      ? carryingPuck ? 6.5 : 7.5
+      : carryingPuck ? 8.2 : 9.8;
     if (speed > maxSpeed) {
       player.vx *= maxSpeed / speed;
       player.vy *= maxSpeed / speed;
