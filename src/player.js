@@ -11,24 +11,12 @@ export function createPlayer(id, x, y, color, keys, aimX) {
     bodyPitch: 0, fallPitchTarget: 0, angularVelocity: 0, pitchVelocity: 0, spinAngle: 0,
     impactSquash: 0, impactFlash: 0, stickSwing: 0, step: 0,
     controls: Object.fromEntries(['check', 'shoot'].map((name) => [name, { down: false, pressed: false, released: false }])),
-    aimInput: { x: 0, y: 0 },
+    aimInput: { x: aimX, y: 0 }, turnInput: 0, thrustInput: 0,
   };
 }
 
 export function updateInput(player, keysDown, dt, puck) {
   const [up, left, down, right] = player.keys.move;
-  const input = {
-    x: Number(keysDown.has(right)) - Number(keysDown.has(left)),
-    y: Number(keysDown.has(down)) - Number(keysDown.has(up)),
-  };
-  player.aimInput = normalize2(input);
-  if (player.aimInput.x || player.aimInput.y) {
-    player.aim = player.aimInput;
-    if (!player.controls.shoot.down && player.knockdown <= 0) {
-      player.angle = Math.atan2(player.aimInput.y, player.aimInput.x);
-    }
-  }
-
   for (const name of ['check', 'shoot']) {
     const action = player.controls[name];
     const downNow = keysDown.has(player.keys[name]);
@@ -36,6 +24,9 @@ export function updateInput(player, keysDown, dt, puck) {
     action.released = !downNow && action.down;
     action.down = downNow;
   }
+
+  player.turnInput = Number(keysDown.has(right)) - Number(keysDown.has(left));
+  player.thrustInput = Number(keysDown.has(up)) - Number(keysDown.has(down));
 
   if (player.controls.shoot.pressed) player.shootCharge = 0;
   if (player.controls.shoot.down) {
@@ -131,11 +122,17 @@ export function stepPlayer(player, dt, puck) {
     player.pitchVelocity *= Math.exp(-(player.brace > 0.1 ? 7 : 3.8) * dt);
     player.bodyPitch += (0 - player.bodyPitch) * (1 - Math.exp(-5 * dt));
 
-    const input = player.aimInput;
-    if (!player.controls.shoot.down && player.lungeTimer <= 0 && (input.x || input.y)) {
-      const acceleration = 10.5 * (1 - player.brace * 0.45);
-      player.vx += input.x * acceleration * dt;
-      player.vy += input.y * acceleration * dt;
+    if (player.turnInput) {
+      const turnRate = player.controls.check.down ? 4.8 : 2.9;
+      player.angle += player.turnInput * turnRate * dt;
+    }
+    player.aimInput = { x: Math.cos(player.angle), y: Math.sin(player.angle) };
+    player.aim = player.aimInput;
+
+    if (!player.controls.shoot.down && player.lungeTimer <= 0 && player.thrustInput) {
+      const acceleration = 12.5 * (1 - player.brace * 0.45) * player.thrustInput;
+      player.vx += Math.cos(player.angle) * acceleration * dt;
+      player.vy += Math.sin(player.angle) * acceleration * dt;
     }
 
     const forward = { x: Math.cos(player.angle), y: Math.sin(player.angle) };
@@ -144,6 +141,12 @@ export function stepPlayer(player, dt, puck) {
     const carve = player.controls.check.down ? 4 : 2.5;
     player.vx -= side.x * lateral * (1 - Math.exp(-carve * dt));
     player.vy -= side.y * lateral * (1 - Math.exp(-carve * dt));
+    if (player.controls.check.down && player.turnInput) {
+      const forwardSpeed = player.vx * forward.x + player.vy * forward.y;
+      const turnBrake = Math.exp(-4.2 * Math.abs(player.turnInput) * dt);
+      player.vx += forward.x * forwardSpeed * (turnBrake - 1);
+      player.vy += forward.y * forwardSpeed * (turnBrake - 1);
+    }
     const drag = Math.exp(-(player.controls.shoot.down ? 0.34 : player.brace > 0.1 ? 1.8 : 1.1) * dt);
     player.vx *= drag;
     player.vy *= drag;
@@ -153,9 +156,10 @@ export function stepPlayer(player, dt, puck) {
 
     const speed = Math.hypot(player.vx, player.vy);
     if (speed > 0.18) player.step += dt * (7 + speed * 1.8);
-    if (speed > 7.3) {
-      player.vx *= 7.3 / speed;
-      player.vy *= 7.3 / speed;
+    const maxSpeed = puck.owner === player ? 8.2 : 9.8;
+    if (speed > maxSpeed) {
+      player.vx *= maxSpeed / speed;
+      player.vy *= maxSpeed / speed;
     }
     const targetBalance = player.brace > 0.1 ? 1 : 0.85;
     player.balance += (targetBalance - player.balance) * (1 - Math.exp(-(4 + player.brace * 10) * dt));

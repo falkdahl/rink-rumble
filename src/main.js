@@ -23,7 +23,6 @@ const keysUsed = new Set([
   'i', 'j', 'k', 'l', 'o', 'p',
 ]);
 const players = [];
-let nextPlayerId = 0;
 const teamSetup = [
   {
     name: 'BLUE',
@@ -82,7 +81,7 @@ function renderRosters() {
     team.roster.replaceChildren();
     for (const player of rosterPlayers) {
       const row = team.roster.insertRow();
-      row.insertCell().textContent = `P${player.rosterSlot + 1}`;
+      row.insertCell().textContent = `P${player.id + 1}`;
       row.insertCell().textContent = player.keys.move.map(displayKey).join(', ');
       row.insertCell().textContent = displayKey(player.keys.check);
       row.insertCell().textContent = displayKey(player.keys.shoot);
@@ -92,12 +91,11 @@ function renderRosters() {
 
 function setupPlayers(blueCount, orangeCount) {
   players.length = 0;
-  nextPlayerId = 0;
   for (const [teamIndex, count] of [blueCount, orangeCount].entries()) {
     const team = teamSetup[teamIndex];
     for (let slot = 0; slot < count; slot++) {
       const position = team.positions[slot];
-      const player = createPlayer(nextPlayerId++, position.x, position.y, team.color, team.controls[slot], team.aimX);
+      const player = createPlayer(players.length, position.x, position.y, team.color, team.controls[slot], team.aimX);
       player.team = teamIndex;
       player.rosterSlot = slot;
       player.spawnX = position.x;
@@ -567,6 +565,25 @@ function drawSkater(player) {
     drawGlove(secondHand);
   }
   if (armsBehindBody) drawBodyAndHead();
+  drawPlayerIndicator(player, head);
+}
+
+function drawPlayerIndicator(player, head) {
+  const point = project({ ...head, z: head.z + 0.38 }, camera);
+  const fontSize = Math.max(10, camera.scale * 0.28);
+  const label = `P${player.id + 1}`;
+  ctx.font = `700 ${fontSize}px 'Courier New', monospace`;
+  const width = ctx.measureText(label).width + 8;
+  const height = fontSize + 6;
+  ctx.fillStyle = '#071827e8';
+  ctx.fillRect(point.x - width / 2, point.y - height / 2, width, height);
+  ctx.strokeStyle = player.color;
+  ctx.lineWidth = Math.max(1, camera.scale * 0.035);
+  ctx.strokeRect(point.x - width / 2, point.y - height / 2, width, height);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, point.x, point.y);
 }
 
 function drawPuck() {

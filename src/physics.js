@@ -18,6 +18,7 @@ export function createPuck() {
 
 export function stepPuck(puck, players, dt, onGoal) {
   const previousX = puck.x;
+  const previousY = puck.y;
   if (puck.owner?.knockdown > 0) {
     puck.lastTouch = puck.owner.id;
     puck.owner = null;
@@ -52,6 +53,8 @@ export function stepPuck(puck, players, dt, onGoal) {
   puck.vy *= drag;
   if (speed < 0.09 && puck.z <= 0.17) puck.vx = puck.vy = 0;
 
+  collideWithGoalNet(puck, previousX, previousY);
+
   for (const goalSide of [-1, 1]) {
     const frameX = goalSide * (RINK.goalX - 0.08);
     for (const postY of [-RINK.goalHalfWidth, RINK.goalHalfWidth]) {
@@ -84,6 +87,34 @@ export function stepPuck(puck, players, dt, onGoal) {
       const normal = normalize2({ x: puck.x - player.x, y: puck.y - player.y });
       puck.vx += normal.x * 1.5 * dt;
       puck.vy += normal.y * 1.5 * dt;
+    }
+  }
+}
+
+function collideWithGoalNet(puck, previousX, previousY) {
+  if (puck.z >= RINK.goalHeight + puck.radius) return;
+  for (const side of [-1, 1]) {
+    const front = side * RINK.goalX;
+    const back = front + side * 0.42;
+    const previousAlong = side * previousX;
+    const currentAlong = side * puck.x;
+    const backAlong = side * back;
+
+    if (previousAlong >= backAlong && currentAlong < backAlong && side * puck.vx < 0
+      && Math.abs(puck.y) < RINK.goalHalfWidth + puck.radius) {
+      puck.x = side * (backAlong + puck.radius);
+      puck.vx = side * Math.max(Math.abs(puck.vx) * 0.72, 1.8);
+    }
+
+    const currentAlongFront = side * front;
+    if (currentAlong >= currentAlongFront - puck.radius && currentAlong <= backAlong + puck.radius) {
+      for (const sign of [-1, 1]) {
+        const wallY = sign * RINK.goalHalfWidth;
+        if (sign * previousY <= RINK.goalHalfWidth && sign * puck.y > RINK.goalHalfWidth) {
+          puck.y = wallY + sign * puck.radius;
+          puck.vy = -sign * Math.max(Math.abs(puck.vy) * 0.72, 1.8);
+        }
+      }
     }
   }
 }
